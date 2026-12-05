@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+		<meta name="theme-color" content="#0e1432">
+		<meta name="mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-capable" content="yes">
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+		<meta name="apple-mobile-web-app-title" content="Snow Night Gifts">
+		<link rel="manifest" href="manifest.webmanifest">
+		<title>Silent Snow Night Gifts</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+html, body {
+	width: 100%;
+	height: 100%;
+}
+
+body {
+	position: fixed;
+	inset: 0;
+	color: white;
+	background-color: #1a110c;
+	overflow: hidden;
+	touch-action: none;
+	overscroll-behavior: none;
+	-webkit-user-select: none;
+	user-select: none;
+	-webkit-touch-callout: none;
+	-webkit-tap-highlight-color: transparent;
+	-webkit-text-size-adjust: 100%;
+}
+
+/* Игра всегда 16:9 по центру, размер холста ставит скрипт ниже (layoutGame). */
+#canvas {
+	display: block;
+	position: absolute;
+	left: 0;
+	top: 0;
+	box-shadow: 0 0 26px 4px rgba(0, 0, 0, 0.6);
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+/* Рисунки по краям вместо чёрных полос: стенки слева и справа (телефоны), гирлянда сверху и полка снизу
+   (планшеты). Каждая картинка прижата к краю игры, лишнее срезается с внешней стороны. */
+.edge {
+	position: absolute;
+	display: none;
+	overflow: hidden;
+	pointer-events: none;
+	background-color: #1a110c;
+	background-repeat: no-repeat;
+	background-size: cover;
+}
+
+.edge::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+}
+
+#edge-left {
+	background-image: url('edge_left.jpg');
+	background-position: right center;
+}
+
+#edge-left::after {
+	background: linear-gradient(to left, rgba(12, 7, 4, 0) 45%, rgba(12, 7, 4, 0.5));
+}
+
+#edge-right {
+	background-image: url('edge_right.jpg');
+	background-position: left center;
+}
+
+#edge-right::after {
+	background: linear-gradient(to right, rgba(12, 7, 4, 0) 45%, rgba(12, 7, 4, 0.5));
+}
+
+#edge-top {
+	background-image: url('edge_top.jpg');
+	background-position: center bottom;
+}
+
+#edge-top::after {
+	background: linear-gradient(to top, rgba(12, 7, 4, 0) 50%, rgba(12, 7, 4, 0.45));
+}
+
+#edge-bottom {
+	background-image: url('edge_bottom.jpg');
+	background-position: center top;
+}
+
+#edge-bottom::after {
+	background: linear-gradient(to bottom, rgba(12, 7, 4, 0) 50%, rgba(12, 7, 4, 0.45));
+}
+
+/* Сообщения об ошибках (старые браузеры и так далее) остаются от стандартной страницы Godot. */
+#status {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+	bottom: 0;
+	background-color: #0e1432;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-progress {
+	display: none;
+}
+
+#status-notice {
+	display: none;
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+
+/* Загрузочный экран: лента игрушек сверху, коробка посередине (web/loader.js), внизу полоса загрузки. */
+@font-face {
+	font-family: 'Londrina Loader';
+	src: url('loader/LondrinaSolid-Black.ttf');
+	font-display: swap;
+}
+
+#loader {
+	position: absolute;
+	inset: 0;
+	z-index: 10;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	align-items: center;
+	background: #8a4f2c url('loader/table.jpg') center / cover no-repeat;
+	transition: opacity 0.7s ease;
+	overflow: hidden;
+	font-family: 'Londrina Loader', 'Trebuchet MS', Arial, sans-serif;
+}
+
+/* Мини-приложение Телеграма на весь экран: его кнопки и вырезы телефона не должны закрывать содержимое.
+   Переменные ставит библиотека Телеграма; в обычном браузере их нет. */
+#loader, #rotate {
+	box-sizing: border-box;
+	padding-top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px));
+	padding-bottom: calc(var(--tg-safe-area-inset-bottom, 0px) + var(--tg-content-safe-area-inset-bottom, 0px));
+}
+
+#loader {
+	padding-left: calc(var(--tg-safe-area-inset-left, 0px) + var(--tg-content-safe-area-inset-left, 0px));
+	padding-right: calc(var(--tg-safe-area-inset-right, 0px) + var(--tg-content-safe-area-inset-right, 0px));
+}
+
+#loader.done {
+	opacity: 0;
+	pointer-events: none;
+}
+
+/* Холст с коробкой лежит поверх всего (игрушка летит над лентой), но нажатия пропускает. */
+#loader-stage {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	z-index: 2;
+	pointer-events: none;
+}
+
+#loader-top, #loader-foot {
+	position: relative;
+	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	max-width: 100%;
+}
+
+#loader-top {
+	--toy: clamp(66px, 17vh, 148px);
+	gap: 6px;
+	padding-top: max(8px, env(safe-area-inset-top));
+}
+
+#loader-title {
+	margin: 0;
+	font-size: clamp(20px, 5vmin, 40px);
+	letter-spacing: 0.03em;
+	color: #fff1cc;
+	text-shadow: 0 3px 0 #2a1a14, 0 -2px 0 #2a1a14, 2px 0 0 #2a1a14, -2px 0 0 #2a1a14, 0 6px 10px rgba(0, 0, 0, 0.35);
+	text-align: center;
+}
+
+#loader-shelf {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+/* Полка: шире пяти с половиной игрушек не бывает, остальные листаются. */
+#loader-toys {
+	display: flex;
+	gap: 8px;
+	box-sizing: border-box;
+	width: min(calc(100vw - 108px), calc(var(--toy) * 5.5));
+	padding: 8px 10px 12px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	overscroll-behavior: contain;
+	touch-action: pan-x;
+	scrollbar-width: none;
+	border: 4px solid #2a1a14;
+	border-radius: 16px;
+	background: linear-gradient(#6b3b24 0%, #7f4a2c 78%, #b9784a 78%, #9a5c36 92%, #5e321f 92%);
+	box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4), inset 0 6px 12px rgba(0, 0, 0, 0.3);
+}
+
+#loader-toys::-webkit-scrollbar {
+	display: none;
+}
+
+.loader-toy {
+	flex: 0 0 var(--toy);
+	height: var(--toy);
+	display: flex;
+	justify-content: center;
+	align-items: flex-end;
+	padding: 4px;
+	border: 3px solid transparent;
+	border-radius: 14px;
+	background: radial-gradient(ellipse at 50% 60%, rgba(255, 224, 160, 0.4), rgba(255, 224, 160, 0) 70%);
+	cursor: pointer;
+}
+
+.loader-toy img {
+	max-width: 100%;
+	max-height: 100%;
+	pointer-events: none;
+	filter: drop-shadow(2px 4px 2px rgba(0, 0, 0, 0.35));
+	transition: transform 0.15s ease-out;
+}
+
+.loader-toy:hover img {
+	transform: translateY(-5px) scale(1.06);
+}
+
+.loader-toy:focus-visible {
+	outline: none;
+	border-color: #fff1cc;
+}
+
+.loader-toy.picked img {
+	animation: picked 0.4s ease-out;
+}
+
+@keyframes picked {
+	35% { transform: scale(0.8); }
+	70% { transform: scale(1.08); }
+}
+
+.loader-arrow, #loader-play {
+	border: 4px solid #2a1a14;
+	color: #2a1a14;
+	font-family: inherit;
+	cursor: pointer;
+	box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+}
+
+.loader-arrow {
+	width: 40px;
+	height: 52px;
+	padding: 0 0 4px;
+	border-radius: 12px;
+	background: #f3e3bd;
+	font-size: 32px;
+	line-height: 1;
+}
+
+.loader-arrow.off {
+	opacity: 0.35;
+	cursor: default;
+}
+
+#loader-foot {
+	justify-content: flex-end;
+	gap: 6px;
+	min-height: clamp(74px, 17vh, 128px);
+	padding-bottom: max(10px, env(safe-area-inset-bottom));
+	text-align: center;
+}
+
+#loader-hint, #loader-text {
+	margin: 0;
+	padding: 2px 14px;
+	border-radius: 10px;
+	background: rgba(30, 18, 12, 0.72);
+	color: #fff1cc;
+	letter-spacing: 0.02em;
+}
+
+#loader-hint {
+	font-size: clamp(16px, 3.4vmin, 26px);
+}
+
+#loader-text {
+	font-size: clamp(13px, 2.4vmin, 18px);
+	color: #e8d9b8;
+}
+
+#loader-bar {
+	width: min(70vmin, 360px);
+	height: 14px;
+	border: 4px solid #2a1a14;
+	border-radius: 12px;
+	background: #3a2a22;
+	overflow: hidden;
+}
+
+#loader-fill {
+	height: 100%;
+	width: 0%;
+	background: repeating-linear-gradient(45deg, #e04a4a 0 12px, #f08a8a 12px 24px);
+	transition: width 0.25s ease-out;
+}
+
+#loader-bar.indeterminate #loader-fill {
+	width: 40%;
+	animation: slide 1.3s ease-in-out infinite alternate;
+}
+
+@keyframes slide {
+	from { margin-left: 0; }
+	to { margin-left: 60%; }
+}
+
+#loader-play {
+	padding: 8px 30px 10px;
+	border-radius: 16px;
+	background: #f0c05a;
+	font-size: clamp(20px, 4vmin, 30px);
+}
+
+#loader [hidden] {
+	display: none;
+}
+
+/* Низкий экран (телефон лёжа): без названия, всё поплотнее. */
+@media (max-height: 520px) {
+	#loader-title { display: none; }
+	#loader-top { padding-top: max(6px, env(safe-area-inset-top)); }
+	#loader-toys { padding: 4px 8px 8px; }
+	#loader-foot { gap: 4px; padding-bottom: max(6px, env(safe-area-inset-bottom)); }
+}
+
+/* Телефон или планшет стоит вертикально: игра на паузе, просим повернуть экран. */
+#rotate {
+	position: fixed;
+	inset: 0;
+	z-index: 20;
+	display: none;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	gap: 18px;
+	padding: 24px;
+	box-sizing: border-box;
+	text-align: center;
+	background: radial-gradient(ellipse at 50% 40%, #1b2a56 0%, #0e1432 70%);
+	font-family: 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+}
+
+body.portrait #rotate {
+	display: flex;
+}
+
+.rotate-phone {
+	width: 64px;
+	height: 108px;
+	border: 6px solid #f7e6b5;
+	border-radius: 14px;
+	box-sizing: border-box;
+	position: relative;
+	animation: turn 2.4s ease-in-out infinite;
+	box-shadow: 0 0 22px rgba(247, 214, 120, 0.25);
+}
+
+.rotate-phone::after {
+	content: '';
+	position: absolute;
+	left: 50%;
+	bottom: 6px;
+	width: 14px;
+	height: 4px;
+	margin-left: -7px;
+	border-radius: 2px;
+	background: #f7e6b5;
+}
+
+@keyframes turn {
+	0%, 25% { transform: rotate(0deg); }
+	55%, 85% { transform: rotate(-90deg); }
+	100% { transform: rotate(0deg); }
+}
+
+.rotate-title {
+	margin: 0;
+	font-size: 26px;
+	font-weight: bold;
+	color: #f7e6b5;
+	text-shadow: 0 3px 0 #2a1a14;
+}
+
+.rotate-text {
+	margin: 0;
+	max-width: 320px;
+	font-size: 17px;
+	line-height: 1.35;
+	color: #d9cdb2;
+}
+
+#rotate-full {
+	margin-top: 6px;
+	padding: 12px 22px;
+	border: 4px solid #2a1a14;
+	border-radius: 14px;
+	background: #e04a4a;
+	color: #fff4dc;
+	font: bold 18px 'Palatino Linotype', 'Book Antiqua', Palatino, Georgia, serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.loader-toy img { transition: none; }
+	.rotate-phone { animation: none; transform: rotate(-90deg); }
+}
+		</style>
+		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
+<link rel="apple-touch-icon" href="index.apple-touch-icon.png"/>
+
+	</head>
+	<body>
+		<div class="edge" id="edge-left" aria-hidden="true"></div>
+		<div class="edge" id="edge-right" aria-hidden="true"></div>
+		<div class="edge" id="edge-top" aria-hidden="true"></div>
+		<div class="edge" id="edge-bottom" aria-hidden="true"></div>
+
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="loader">
+			<canvas id="loader-stage" aria-hidden="true"></canvas>
+			<div id="loader-top">
+				<h1 id="loader-title">Silent Snow Night Gifts</h1>
+				<div id="loader-shelf">
+					<button type="button" class="loader-arrow" id="loader-prev">&#8249;</button>
+					<div id="loader-toys"></div>
+					<button type="button" class="loader-arrow" id="loader-next">&#8250;</button>
+				</div>
+			</div>
+			<div id="loader-foot" role="status" aria-live="polite">
+				<p id="loader-hint"></p>
+				<div id="loader-bar" class="indeterminate"><div id="loader-fill"></div></div>
+				<p id="loader-text">Warming up the shop...</p>
+				<button type="button" id="loader-play" hidden></button>
+			</div>
+		</div>
+
+		<div id="rotate" role="alert" aria-live="assertive">
+			<div class="rotate-phone" aria-hidden="true"></div>
+			<p class="rotate-title">Turn your device sideways</p>
+			<p class="rotate-text">The shop only fits in landscape. The night waits for you: the game is paused.</p>
+			<button id="rotate-full" type="button" hidden>Play in full screen</button>
+		</div>
+
+		<div id="status">
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script src="index.js"></script>
+		<script src="loader/loader.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":18918792,"index.wasm":39514754},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusNotice = document.getElementById('status-notice');
+	// мини-игра на время загрузки; без неё (файл не доехал) игра всё равно запускается
+	const loader = window.SSNGLoader || {
+		progress: function () {},
+		ready: function () { document.getElementById('loader').remove(); },
+		fail: function () { document.getElementById('loader').remove(); },
+	};
+
+	// --- Игра на весь экран ---
+	// Движок сам холст не растягивает (canvas_resize_policy = 0 в export_presets.cfg): размер в пикселях
+	// и место на странице задаём здесь, движок каждый кадр сверяется с canvas.width/height.
+	// Игра растягивается (stretch aspect = expand) и дорисована от 4:3 (планшеты) до ~21:9 (вытянутые телефоны):
+	// в этих пределах холст занимает весь экран. Только за ними остаются поля с рисунками по краям.
+	// Плотность пикселей не выше 2, чтобы телефонам с плотностью 3 не рисовать лишнее.
+	const MIN_RATIO = 1280 / 960;
+	const MAX_RATIO = 1706 / 720;
+	const MAX_DPR = 2;
+	const canvasEl = document.getElementById('canvas');
+	const edges = {
+		left: document.getElementById('edge-left'),
+		right: document.getElementById('edge-right'),
+		top: document.getElementById('edge-top'),
+		bottom: document.getElementById('edge-bottom'),
+	};
+	function placeEdge(el, show, x, y, w, h) {
+		if (!show || w < 1 || h < 1) {
+			el.style.display = 'none';
+			return;
+		}
+		el.style.display = 'block';
+		el.style.left = x + 'px';
+		el.style.top = y + 'px';
+		el.style.width = w + 'px';
+		el.style.height = h + 'px';
+	}
+	// Мини-приложение Телеграма: поля под его кнопки и вырезы экрана; в обычном браузере нули.
+	function insets() {
+		const wa = window.Telegram && window.Telegram.WebApp;
+		const a = (wa && wa.safeAreaInset) || {};
+		const b = (wa && wa.contentSafeAreaInset) || {};
+		const side = (name) => (a[name] || 0) + (b[name] || 0);
+		return { top: side('top'), right: side('right'), bottom: side('bottom'), left: side('left') };
+	}
+	function layoutGame() {
+		const pad = insets();
+		const fullW = window.innerWidth;
+		const fullH = window.innerHeight;
+		const vw = Math.max(1, fullW - pad.left - pad.right);
+		const vh = Math.max(1, fullH - pad.top - pad.bottom);
+		const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+		const ratio = Math.min(MAX_RATIO, Math.max(MIN_RATIO, vw / vh));
+		let w = vw;
+		let h = vw / ratio;
+		if (h > vh) {
+			h = vh;
+			w = vh * ratio;
+		}
+		const pw = Math.max(1, Math.round(w * dpr));
+		const ph = Math.max(1, Math.round(h * dpr));
+		const cw = pw / dpr;
+		const ch = ph / dpr;
+		const x = pad.left + Math.round((vw - cw) / 2 * dpr) / dpr;
+		const y = pad.top + Math.round((vh - ch) / 2 * dpr) / dpr;
+		canvasEl.style.left = x + 'px';
+		canvasEl.style.top = y + 'px';
+		canvasEl.style.width = cw + 'px';
+		canvasEl.style.height = ch + 'px';
+		if (canvasEl.width !== pw || canvasEl.height !== ph) {
+			canvasEl.width = pw;   // новое значение очищает холст, поэтому только при изменении
+			canvasEl.height = ph;
+		}
+		const sides = x >= 1;
+		const bands = y >= 1;
+		placeEdge(edges.left, sides, 0, 0, x, fullH);
+		placeEdge(edges.right, sides, x + cw, 0, fullW - x - cw, fullH);
+		placeEdge(edges.top, bands, 0, 0, fullW, y);
+		placeEdge(edges.bottom, bands, 0, y + ch, fullW, fullH - y - ch);
+		window.__ssngLayout = { x: x, y: y, w: cw, h: ch, pw: pw, ph: ph, vw: fullW, vh: fullH };   // для проверки
+	}
+	layoutGame();
+	window.addEventListener('resize', layoutGame);
+	if (window.visualViewport) {
+		window.visualViewport.addEventListener('resize', layoutGame);
+	}
+
+	// --- Телефон и планшет: только горизонтально ---
+	// Вертикально: показываем просьбу повернуть экран и ставим window.__ssngPortrait (игра встаёт на паузу,
+	// см. scripts/mobile.gd). Первое касание включает полный экран и, где можно (Android), фиксирует горизонталь.
+	const touchMq = window.matchMedia('(hover: none) and (pointer: coarse)');
+	const rotateFull = document.getElementById('rotate-full');
+	// В Телеграме полный экран просит web/telegram.js средствами самого Телеграма.
+	const telegram = window.SSNG_TG;
+	const canFullscreen = !telegram && !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+	function isTouchDevice() {
+		return touchMq.matches || navigator.maxTouchPoints > 1;
+	}
+	function updateOrientation() {
+		const portrait = isTouchDevice() && window.innerHeight > window.innerWidth;
+		window.__ssngPortrait = portrait;
+		document.body.classList.toggle('portrait', portrait);
+	}
+	function goFullscreenLandscape() {
+		const el = document.documentElement;
+		const inFull = document.fullscreenElement || document.webkitFullscreenElement;
+		let p = Promise.resolve();
+		if (!inFull && canFullscreen) {
+			try {
+				p = Promise.resolve(el.requestFullscreen ? el.requestFullscreen({ navigationUI: 'hide' }) : el.webkitRequestFullscreen());
+			} catch (e) {
+				p = Promise.resolve();
+			}
+		}
+		p.then(function () {
+			if (screen.orientation && screen.orientation.lock) {
+				return screen.orientation.lock('landscape');
+			}
+			return null;
+		}).catch(function () {}).then(function () {
+			setTimeout(updateOrientation, 300);
+		});
+	}
+	if (canFullscreen) {
+		rotateFull.hidden = false;
+		rotateFull.addEventListener('click', goFullscreenLandscape);
+	}
+	const webApp = window.Telegram && window.Telegram.WebApp;
+	if (telegram && webApp && webApp.isVersionAtLeast('8.0')) {
+		rotateFull.hidden = false;
+		rotateFull.addEventListener('click', () => webApp.requestFullscreen());
+	}
+	let askedFull = false;
+	window.addEventListener('pointerup', function (ev) {
+		if (askedFull || ev.pointerType !== 'touch' || !canFullscreen) {
+			return;
+		}
+		askedFull = true;
+		goFullscreenLandscape();
+	}, true);
+	window.addEventListener('resize', updateOrientation);
+	window.addEventListener('orientationchange', function () {
+		setTimeout(function () {
+			layoutGame();
+			updateOrientation();
+		}, 200);
+	});
+	document.addEventListener('contextmenu', function (ev) {
+		if (isTouchDevice()) {
+			ev.preventDefault();
+		}
+	});
+	document.addEventListener('gesturestart', function (ev) {
+		ev.preventDefault();
+	});
+	updateOrientation();
+
+	// --- Запуск игры (как на стандартной странице Godot) ---
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			loader.ready();
+			return;
+		}
+		if (mode === 'notice') {
+			loader.fail();
+			statusOverlay.style.visibility = 'visible';
+			statusNotice.style.display = 'block';
+		}
+		statusMode = mode;
+	}
+
+	function setStatusNotice(msg) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const noticeLines = msg.split('\n');
+		noticeLines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		// в Телеграме игра ждёт, пока сервер узнает игрока и пришлёт его сохранение
+		const session = telegram ? telegram.ready : Promise.resolve();
+		session.then(() => engine.startGame({
+			'onProgress': function (current, total) {
+				loader.progress(current, total);
+			},
+		})).then(() => {
+			setStatusMode('hidden');
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>
+
